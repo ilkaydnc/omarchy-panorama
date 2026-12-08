@@ -14,7 +14,7 @@ const monitor = (id, name = String(id), special = { id: 0, name: '' }) => ({ nam
 function harness(options = {}) {
   const noop = () => {}
   const state = {
-    ids: [], wsMap: {}, clientMap: {}, monitors: [], monitor: null, minimum: 5, maximum: 10,
+    ids: [], wsMap: {}, clientMap: {}, monitors: [], monitor: null, minimum: 5, maximum: 10, syntheticWsIds: {},
     sel: 1, rowIdx: -1, query: '', matches: [], committing: false, cardShowing: false, locked: false,
     opening: false, pendingQuery: '', zoomMs: 0, revealed: false, clock: '', dress: { padded: false, upper: false },
     dispatchDelayMs: 24, dispatchTimer: { restart: noop }, hideTimer: { restart: noop },
@@ -203,4 +203,22 @@ test('Lua round-trips the dispatched name when an interpreter is available', t =
     if (error.code !== 'ENOENT') throw error
     t.skip('lua is not installed; the exact dispatch source is checked above')
   }
+})
+
+test('Hyprland 0.57 workspace objects without ids get stable synthesized ids', () => {
+  const h = harness({ opening: true })
+  const ws = (address, type = 'normal') => ({ address, type, name: type === 'special' ? 'special:' + address : address })
+  const clients = [{ workspace: ws('web'), address: '0xA', title: 'T', class: 'foot', mapped: true },
+    { workspace: ws('3'), address: '0xB', title: 'T', class: 'foot', mapped: true }]
+  const workspaces = [{ ...ws('web'), monitor: 'DP-1' }, { ...ws('chat'), monitor: 'DP-1' }, { ...ws('3'), monitor: 'DP-1' }]
+  const mons = [{ name: 'DP-1', focused: true, activeWorkspace: ws('chat'), specialWorkspace: { address: '', type: '', name: '' } }]
+  h.snapshot(clients, workspaces, mons)
+  const first = plain(h.ids)
+  assert.deepEqual(first, [-1337, -1338, 1, 2, 3, 4])
+  assert.equal(h.sel, -1338)
+  assert.equal(h.wsMap[-1337].selector, 'name:web')
+  assert.equal(h.wsMap[-1337].windows, 1)
+  assert.equal(h.wsMap[3].windows, 1)
+  h.snapshot(clients, workspaces.toReversed(), mons)
+  assert.deepEqual(plain(h.ids), first)
 })
