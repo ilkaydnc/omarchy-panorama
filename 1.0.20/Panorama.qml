@@ -388,6 +388,7 @@ Item {
   property var monitors: []          // hyprctl monitors
   property var ids: []               // workspace ids shown, in strip order
   property var wsMap: ({})           // id -> { id, name, selector, addrs: [], exists, fullscreen, monitorName, elsewhere, windows }
+  property var syntheticWsIds: ({})  // Hyprland 0.57+: "n:name"/"s:name" -> synthesized workspace id
   property var clientMap: ({})       // address -> hyprctl client
   property var urgentMap: ({})       // address -> bool (from the Hyprland event model)
   property var matches: []           // [{ ws, addr }] in strip order
@@ -531,6 +532,25 @@ Item {
       if (opening) { opening = false; pendingQuery = "" }
       return
     }
+    // Hyprland 0.57 dropped the numeric workspace `id` from -j output (now address/type/name).
+    // Rebuild it so the rest of the file keeps its id scheme: numbers stay, specials take -99..-2,
+    // named ones take stable ids from -1337 down in first-seen order (workspaceOrder sorts them).
+    var fixWs = function(ws) {
+      if (!ws || typeof ws !== "object" || ws.id !== undefined) return
+      var addr = String(ws.address !== undefined ? ws.address : ws.name || "")
+      var key = (ws.type === "special" ? "s:" : "n:") + addr
+      if (/^-?\d+$/.test(addr) && ws.type !== "special") ws.id = Number(addr)
+      else if (!addr) ws.id = 0            // empty specialWorkspace / no workspace
+      else if (syntheticWsIds[key] !== undefined) ws.id = syntheticWsIds[key]
+      else {
+        var used = 0
+        for (var sk in syntheticWsIds) if (sk.indexOf(key.slice(0, 2)) === 0) used++
+        ws.id = syntheticWsIds[key] = ws.type === "special" ? -2 - (used % 98) : -1337 - used
+      }
+    }
+    for (var fw = 0; fw < workspaces.length; fw++) fixWs(workspaces[fw])
+    for (var fm = 0; fm < mons.length; fm++) { fixWs(mons[fm].activeWorkspace); fixWs(mons[fm].specialWorkspace) }
+    for (var fc = 0; fc < clients.length; fc++) if (clients[fc]) fixWs(clients[fc].workspace)
     monitors = mons
 
     // Which screen: the focused monitor when opening; keep the current one on refresh.
